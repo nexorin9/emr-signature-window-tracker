@@ -1,0 +1,57 @@
+# 病历双签窗口期自动追踪器 Docker Compose 配置
+# EMR Signature Window Tracker Docker Compose Configuration
+
+version: '3.8'
+
+services:
+  # 病历双签窗口期追踪器服务
+  emr-tracker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: emr-tracker
+    volumes:
+      # 挂载数据目录（本地数据文件）
+      - ./data:/app/data:ro
+      # 挂载输出目录（保存分析结果）
+      - ./output:/app/output
+      # 挂载日志目录（保存日志）
+      - ./logs:/app/logs
+      # 挂载配置文件（如有自定义配置）
+      - ./config:/app/config:ro
+    environment:
+      - PYTHONUNBUFFERED=1
+      - TZ=Asia/Shanghai
+    restart: unless-stopped
+    command: analyze --input data/sample_his_log.csv --input data/sample_emr_log.csv --output output/analysis.json
+
+  # 报告生成服务
+  report-generator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: emr-report-generator
+    volumes:
+      - ./data:/app/data:ro
+      - ./output:/app/output
+      - ./logs:/app/logs
+    environment:
+      - PYTHONUNBUFFERED=1
+      - TZ=Asia/Shanghai
+    restart: unless-stopped
+    command: report --input output/analysis.json --output output/report.html
+
+  # 配置查看服务（一次性）
+  config-viewer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: emr-config-viewer
+    volumes:
+      - ./data:/app/data:ro
+    environment:
+      - PYTHONUNBUFFERED=1
+      - TZ=Asia/Shanghai
+    entrypoint: ["python", "main.py"]
+    command: ["config", "--action", "show"]
+    restart: "no"

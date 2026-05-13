@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>病历双签窗口期分析报告</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: #f5f7fa;
+            color: #333;
+            line-height: 1.6;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #fff;
+            border-radius: 8px;
+            box-shadow: 0 2px 12px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        .header {
+            background: linear-gradient(135deg, #2c3e50 0%, #3498db 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        .header h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+        }
+        .header .subtitle {
+            opacity: 0.9;
+            font-size: 14px;
+        }
+        .summary-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            padding: 30px;
+            background: #f8f9fa;
+        }
+        .card {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            text-align: center;
+        }
+        .card .value {
+            font-size: 36px;
+            font-weight: bold;
+            color: #2c3e50;
+        }
+        .card .label {
+            color: #666;
+            font-size: 14px;
+            margin-top: 5px;
+        }
+        .card.high-risk .value { color: #e74c3c; }
+        .card.warning .value { color: #f39c12; }
+        .card.success .value { color: #27ae60; }
+        .section {
+            padding: 30px;
+            border-bottom: 1px solid #eee;
+        }
+        .section-title {
+            font-size: 20px;
+            color: #2c3e50;
+            margin-bottom: 20px;
+            padding-left: 10px;
+            border-left: 4px solid #3498db;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            padding: 12px 15px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+        th {
+            background: #f8f9fa;
+            font-weight: 600;
+            color: #2c3e50;
+        }
+        tr:hover {
+            background: #f8f9fa;
+        }
+        .risk-high { color: #e74c3c; font-weight: bold; }
+        .risk-medium { color: #f39c12; font-weight: bold; }
+        .risk-low { color: #27ae60; }
+        .risk-critical { color: #c0392b; background: #fadbd8; }
+        .charts-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 30px;
+            margin-top: 20px;
+        }
+        .chart-container {
+            background: #fff;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        }
+        .chart {
+            height: 350px;
+        }
+        .footer {
+            padding: 20px 30px;
+            background: #f8f9fa;
+            text-align: center;
+            color: #666;
+            font-size: 12px;
+        }
+        @media print {
+            body { background: white; }
+            .container { box-shadow: none; }
+            .charts-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>病历双签窗口期分析报告</h1>
+            <div class="subtitle">
+                生成时间: {{ generation_time }} |
+                分析时段: {{ analysis_period }} |
+                病历总数: {{ total_records }}
+            </div>
+        </div>
+
+        <div class="summary-cards">
+            <div class="card {% if high_risk_count > 0 %}high-risk{% endif %}">
+                <div class="value">{{ high_risk_count }}</div>
+                <div class="label">高风险病历</div>
+            </div>
+            <div class="card {% if pending_count > 0 %}warning{% endif %}">
+                <div class="value">{{ pending_count }}</div>
+                <div class="label">待签名</div>
+            </div>
+            <div class="card {% if doctor_signed_count > 0 %}warning{% endif %}">
+                <div class="value">{{ doctor_signed_count }}</div>
+                <div class="label">医生已签</div>
+            </div>
+            <div class="card success">
+                <div class="value">{{ avg_window_duration }}h</div>
+                <div class="label">平均窗口时长</div>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">漏签风险清单</h2>
+            {% if risk_records %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>病历号</th>
+                        <th>患者</th>
+                        <th>科室</th>
+                        <th>主治医生</th>
+                        <th>病历类型</th>
+                        <th>医生签名时间</th>
+                        <th>窗口时长</th>
+                        <th>风险等级</th>
+                        <th>风险因素</th>
+                        <th>整改建议</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for record in risk_records %}
+                    <tr class="{% if record.risk_level == '危急' %}risk-critical{% endif %}">
+                        <td>{{ record.record_id }}</td>
+                        <td>{{ record.patient_name }}</td>
+                        <td>{{ record.department }}</td>
+                        <td>{{ record.doctor }}</td>
+                        <td>{{ record.record_type }}</td>
+                        <td>{{ record.doctor_sign_time }}</td>
+                        <td>{{ record.window_duration }}h</td>
+                        <td class="risk-{{ record.risk_level|lower }}">{{ record.risk_level }}</td>
+                        <td>{{ record.risk_factors }}</td>
+                        <td>{{ record.suggestions }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p style="text-align:center; color: #666; padding: 40px;">暂无高风险病历记录</p>
+            {% endif %}
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">统计分析图表</h2>
+            <div class="charts-grid">
+                <div class="chart-container">
+                    <h3 style="text-align:center; margin-bottom: 15px; color: #2c3e50;">科室漏签分布</h3>
+                    <div id="departmentChart" class="chart"></div>
+                </div>
+                <div class="chart-container">
+                    <h3 style="text-align:center; margin-bottom: 15px; color: #2c3e50;">签名状态分布</h3>
+                    <div id="statusChart" class="chart"></div>
+                </div>
+                <div class="chart-container">
+                    <h3 style="text-align:center; margin-bottom: 15px; color: #2c3e50;">24小时漏签分布</h3>
+                    <div id="timeChart" class="chart"></div>
+                </div>
+                <div class="chart-container">
+                    <h3 style="text-align:center; margin-bottom: 15px; color: #2c3e50;">医生漏签排行榜</h3>
+                    <div id="doctorChart" class="chart"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">医生漏签排行榜（Top 10）</h2>
+            {% if doctor_leaderboard %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>排名</th>
+                        <th>医生姓名</th>
+                        <th>高风险病历数</th>
+                        <th>占该医生总数比例</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in doctor_leaderboard %}
+                    <tr>
+                        <td>{{ loop.index }}</td>
+                        <td>{{ item.doctor }}</td>
+                        <td class="risk-high">{{ item.high_risk_count }}</td>
+                        <td>{{ item.ratio }}%</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p style="text-align:center; color: #666; padding: 40px;">暂无数据</p>
+            {% endif %}
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">科室漏签排行榜（Top 10）</h2>
+            {% if department_leaderboard %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>排名</th>
+                        <th>科室名称</th>
+                        <th>高风险病历数</th>
+                        <th>科室病历总数</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in department_leaderboard %}
+                    <tr>
+                        <td>{{ loop.index }}</td>
+                        <td>{{ item.department }}</td>
+                        <td class="risk-high">{{ item.high_risk_count }}</td>
+                        <td>{{ item.total }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p style="text-align:center; color: #666; padding: 40px;">暂无数据</p>
+            {% endif %}
+        </div>
+
+        <div class="footer">
+            <p>病历双签窗口期自动追踪器 | EMR Signature Window Tracker</p>
+            <p>本报告由系统自动生成，仅供内部管理使用</p>
+        </div>
+    </div>
+
+    <script>
+        // 科室分布图
+        var departmentChart = echarts.init(document.getElementById('departmentChart'));
+        departmentChart.setOption({
+            tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+            legend: { orient: 'vertical', left: 'left', top: 'center' },
+            series: [{
+                type: 'pie',
+                radius: ['40%', '70%'],
+                avoidLabelOverlap: false,
+                itemStyle: { borderRadius: 10, borderColor: '#fff', borderWidth: 2 },
+                label: { show: true, formatter: '{b}: {c}' },
+                data: {{ department_data | safe }}
+            }]
+        });
+
+        // 状态分布图
+        var statusChart = echarts.init(document.getElementById('statusChart'));
+        statusChart.setOption({
+            tooltip: { trigger: 'item' },
+            legend: { orient: 'vertical', left: 'left', top: 'center' },
+            series: [{
+                type: 'pie',
+                radius: ['40%', '70%'],
+                itemStyle: { borderRadius: 10, borderColor: '#fff', borderWidth: 2 },
+                label: { show: true, formatter: '{b}: {c}' },
+                data: {{ status_data | safe }}
+            }]
+        });
+
+        // 时间分布图
+        var timeChart = echarts.init(document.getElementById('timeChart'));
+        timeChart.setOption({
+            tooltip: { trigger: 'axis' },
+            xAxis: {
+                type: 'category',
+                data: {{ time_labels | safe }},
+                axisLabel: { interval: 2, rotate: 45 }
+            },
+            yAxis: { type: 'value', name: '漏签数量' },
+            series: [{
+                type: 'line',
+                smooth: true,
+                data: {{ time_data | safe }},
+                areaStyle: { color: 'rgba(52, 152, 219, 0.3)' },
+                lineStyle: { color: '#3498db', width: 2 },
+                itemStyle: { color: '#3498db' }
+            }],
+            grid: { left: '10%', right: '5%', bottom: '15%' }
+        });
+
+        // 医生排行榜
+        var doctorChart = echarts.init(document.getElementById('doctorChart'));
+        doctorChart.setOption({
+            tooltip: { trigger: 'axis' },
+            xAxis: { type: 'value' },
+            yAxis: {
+                type: 'category',
+                data: {{ doctor_labels | safe }},
+                axisLabel: { interval: 0 }
+            },
+            series: [{
+                type: 'bar',
+                data: {{ doctor_data | safe }},
+                itemStyle: {
+                    color: function(params) {
+                        return params.value > 5 ? '#e74c3c' : params.value > 2 ? '#f39c12' : '#27ae60';
+                    },
+                    borderRadius: [0, 4, 4, 0]
+                },
+                label: { show: true, position: 'right' }
+            }],
+            grid: { left: '15%', right: '10%' }
+        });
+
+        window.addEventListener('resize', function() {
+            departmentChart.resize();
+            statusChart.resize();
+            timeChart.resize();
+            doctorChart.resize();
+        });
+    </script>
+</body>
+</html>
